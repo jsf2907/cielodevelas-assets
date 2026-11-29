@@ -88,7 +88,8 @@
       if (!cc.length) cc.push('otros');
       // cn / c = colección principal (etiqueta de la página, Meta). cns / cc = todas (filtros, temporadas).
       return { n: String(i.n), r: Number(i.r) || 0, cn: cns[0] || '', c: cc[0], cns: cns, cc: cc, p: Number(i.p), img: imgUrl(i.f), top: !!i.t, feat: !!i.d, s: (i.s || []).map(String),
-        x: String(i.x || ''), a: Number(i.a) || 0, w: Number(i.w) || 0, g: Number(i.g) || 0, fs: (i.fs || []).map(String).filter(String), k: (i.k || []).map(String), pk: packs(i.pk), h: Number(i.h) || 0 };
+        x: String(i.x || ''), a: Number(i.a) || 0, w: Number(i.w) || 0, g: Number(i.g) || 0, fs: (i.fs || []).map(String).filter(String), k: (i.k || []).map(String), pk: packs(i.pk), h: Number(i.h) || 0,
+        m: Number(i.m) > 0 && Number(i.m) < Number(i.p) ? Number(i.m) : 0 };
     }).filter(function (p) { return p.n && p.p > 0 && activeIds.indexOf(p.c) > -1; });
   }
   var PRODUCTS = normalize(FALLBACK);
@@ -386,7 +387,7 @@
         '<div class="ft-row"><span class="ic">' + ICON_PIN + '</span><span class="tx"><small>Ubicación</small><span>Medellín, Colombia</span></span></div></div>' +
       '<div><h4>Síguenos</h4><div class="social"><a href="' + IG + '" target="_blank" rel="noopener">' + ICON_IG + 'Instagram</a><a href="' + FB + '" target="_blank" rel="noopener">' + ICON_FB + 'Facebook</a></div></div>' +
       '<div><h4>Explora</h4><nav class="ft-links" aria-label="Explora"><a href="#catalogo">Catálogo</a><a href="#regalos">Regalos</a><a href="#eventos">Eventos</a><a href="#pedir">Cómo pedir</a><a href="#resenas">Reseñas</a><a href="#nosotros">Sobre nosotros</a><a href="https://blog.cielodevelas.com/">Colecciones por ocasión</a><a href="' + POLICY_URL + '">Políticas de compra</a><a href="' + G_REVIEW + '" target="_blank" rel="noopener">Déjanos tu reseña</a></nav></div>' +
-    '</div><p class="fine">Precios en pesos colombianos, por unidad. Para pedidos por mayor escríbenos por WhatsApp.<br>© ' + new Date().getFullYear() + ' Cielo de Velas · Medellín, Colombia</p></div></footer>' +
+    '</div><p class="fine">Precios en pesos colombianos. Precio por mayor automático desde 12 velas de la misma referencia.<br>© ' + new Date().getFullYear() + ' Cielo de Velas · Medellín, Colombia</p></div></footer>' +
     '<button type="button" class="float fcart" data-cart="open" aria-label="Ver carrito">' + ICON_CART + '<span>Ver carrito</span><b class="cbadge" hidden>0</b></button>' +
     '<nav class="tabbar" aria-label="Secciones">' +
       '<a href="#inicio" data-spy="inicio" class="on">' + ICON_HOME + 'Inicio</a>' +
@@ -559,7 +560,9 @@
   // - Duración (columna Duración (h)): se muestra junto a Alto / Ancho / Cera.
   // =========================================================================
   var CART_KEY = 'cdv_carrito_v1';
-  var WHOLESALE = waLink('Hola Cielo de Velas, quiero hacer un pedido al por mayor. ¿Me pueden dar el precio? Velas y cantidades: ');
+  // Precio por mayor: desde MAYOR_MIN velas de la misma Ref (colores, sueltas y paquetes suman juntos).
+  // "El mejor precio gana": cada línea paga lo menor entre su precio normal/paquete y el precio por mayor.
+  var MAYOR_MIN = 12, MAYOR_AVISO = 8;
   function ref3(r) { return ('00' + r).slice(-3); }
   function prodHref(p) { return '?vela=' + ref3(p.r); }
   function byRef(r) { r = Number(r); for (var i = 0; i < PRODUCTS.length; i++) if (PRODUCTS[i].r === r) return PRODUCTS[i]; return null; }
@@ -584,9 +587,19 @@
   function linePrice(p, n) { var k = packOf(p, n); return k ? k.p : p.p * n; }
   function packTxt(n) { return n > 1 ? 'paquete de ' + n + ' velas' : ''; }
   function sameLine(c, l) { return c.r === l.p.r && c.c === l.c && packN(c.n) === l.n; }
+  // Velas de una Ref en el carrito (un paquete de 5 cuenta 5)
+  function refCount(r) { return cart.reduce(function (s, l) { return s + (l.r === r ? l.q * packN(l.n) : 0); }, 0); }
+  function mayorOn(p, velas) { return p.m > 0 && velas >= MAYOR_MIN; }
   function cartLines() {
-    return cart.map(function (l) { var p = byRef(l.r), n = packN(l.n); return p ? { p: p, c: l.c, q: l.q, n: n, u: linePrice(p, n) } : null; }).filter(Boolean);
+    return cart.map(function (l) {
+      var p = byRef(l.r), n = packN(l.n);
+      if (!p) return null;
+      var lu = linePrice(p, n), mu = p.m * n;
+      var m = mayorOn(p, refCount(p.r)) && mu < lu;
+      return { p: p, c: l.c, q: l.q, n: n, u: m ? mu : lu, lu: lu, m: m };
+    }).filter(Boolean);
   }
+  function cartAhorro() { return cartLines().reduce(function (s, l) { return s + (l.m ? (l.lu - l.u) * l.q : 0); }, 0); }
   // Cuenta velas (un paquete de 5 cuenta 5)
   function cartCount() { return cartLines().reduce(function (s, l) { return s + l.q * l.n; }, 0); }
   function cartTotal() { return cartLines().reduce(function (s, l) { return s + l.q * l.u; }, 0); }
@@ -646,6 +659,13 @@
     '#cdvx .pk[aria-pressed="true"]{border-color:var(--wine);box-shadow:0 0 0 1px var(--wine);background:#FFF4EE}',
     '#cdvx .pk:focus-visible{outline:3px solid var(--gold);outline-offset:2px}',
     '#cdvx .tip{margin:10px 0 0;font-size:13px;line-height:1.45;color:var(--pine);font-weight:600}',
+    '#cdvx .pm{margin-top:-10px;font-size:14px;line-height:1.45;color:var(--muted)}#cdvx .pm b{color:var(--pine);font-variant-numeric:tabular-nums}',
+    '#cdvx .pm-on{display:inline-block;margin-left:8px;font-size:11.5px;font-weight:700;color:var(--pine);background:#E6EFE8;border-radius:10px;padding:2px 8px;vertical-align:middle;font-family:"Nunito Sans",system-ui,sans-serif}',
+    '#cdvx .price s,#cdvx .pr s{font-size:.7em;color:var(--muted);font-weight:400;margin-right:6px}',
+    '#cdvx .pktip{margin:10px 0 0;font-size:13px;line-height:1.45;color:var(--muted)}#cdvx .pktip b{color:var(--pine)}',
+    '#cdvx .mtag{display:inline-block;margin-top:4px;font-size:11px;font-weight:700;color:var(--pine);background:#E6EFE8;border-radius:10px;padding:2px 8px}',
+    '#cdvx .nudge{grid-column:1/-1;margin:-4px 0 0;font-size:12.5px;line-height:1.4;color:var(--pine);font-weight:600}',
+    '#cdvx .ahorro{display:flex;justify-content:space-between;font-size:13.5px;font-weight:700;color:var(--pine)}',
     '#cdvx .qty{display:inline-flex;align-items:center;border:1px solid #D9C7B3;border-radius:28px;background:#fff}',
     '#cdvx .qty button{width:44px;height:44px;font-size:20px;background:none;border:0}#cdvx .qty span{min-width:28px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}',
     '#cdvx .desc{margin:0;font-size:15.5px;line-height:1.65;max-width:62ch}',
@@ -682,7 +702,7 @@
     '#cdvx .ft{padding:14px 18px calc(18px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);background:#fff;display:flex;flex-direction:column;gap:10px}',
     '#cdvx .row{display:flex;justify-content:space-between;align-items:baseline;font-family:"Fraunces",Georgia,serif;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}',
     '#cdvx .sm{font-size:12.5px;color:var(--muted);line-height:1.45}',
-    '#cdvx .mayor{background:var(--sand);border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.45}#cdvx .mayor a{color:var(--wine);font-weight:700}',
+    '#cdvx .mayor{background:var(--sand);border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.45}',
     '#cdvx .go{min-height:54px;border-radius:28px;border:0;background:#1F7A4D;color:#fff;font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none}',
     '#cdvx .go[aria-disabled="true"]{opacity:.45;pointer-events:none}#cdvx .go.wait{opacity:.6}',
     '#cdvx .scroll{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;min-height:0}#cdvx .scroll .ls{overflow:visible;flex:none}',
@@ -734,7 +754,8 @@
     var pn = hasPk ? p.pk[0].n : 1;
     var one = hasPk && packOf(p, 1) ? packOf(p, 1).p : p.p;
     var perUnit = hasPk && cols.length > 1;
-    var maxQ = hasPk ? 10 : 99;
+    // Velas sueltas hasta 99 (para pedidos por mayor); paquetes de 2+ hasta 10 por vez
+    function maxQ() { return hasPk && pn > 1 ? 10 : 99; }
     var sels = [cols[0][0]];
     var specs = [];
     if (p.a) specs.push('<div><b>' + cm(p.a) + '</b><small>Alto</small></div>');
@@ -744,9 +765,9 @@
     var pkHtml = hasPk ? '<div><div class="lbl">Elige tu paquete</div><div class="pks">' + p.pk.map(function (k, i) {
       var save = one * k.n - k.p;
       return '<button type="button" class="pk" data-n="' + k.n + '" aria-pressed="' + (i ? 'false' : 'true') + '"><b>' + k.n + (k.n === 1 ? ' vela' : ' velas') + '</b><span>' + money(k.p) + '</span>' + (save > 0 ? '<em>Ahorra ' + money(save) + '</em>' : '') + '</button>';
-    }).join('') + '</div></div>' : '';
+    }).join('') + '</div>' + (p.m && packOf(p, 1) ? '<p class="pktip">¿12 velas o más? Elige "1 vela" y sube el contador: <b>' + money(p.m) + ' c/u</b></p>' : '') + '</div>' : '';
     var colHtml = '<div class="crows"></div>';
-    var qtyHtml = '<div><div class="lbl ql">Cantidad</div><div class="qty"><button type="button" data-q="-1" aria-label="Menos">−</button><span>1</span><button type="button" data-q="1" aria-label="Más">+</button></div>' + (hasPk ? '<p class="tip" hidden></p>' : '') + '</div>';
+    var qtyHtml = '<div><div class="lbl ql">Cantidad</div><div class="qty"><button type="button" data-q="-1" aria-label="Menos">−</button><span>1</span><button type="button" data-q="1" aria-label="Más">+</button></div><p class="tip" hidden></p></div>';
     // Misma colección principal primero; después las que comparten otra colección
     var rel = PRODUCTS.filter(function (o) { return o.c === p.c && o.r !== p.r; })
       .concat(PRODUCTS.filter(function (o) { return o.c !== p.c && o.r !== p.r && o.cc.some(function (x) { return p.cc.indexOf(x) > -1; }); })).slice(0, 8);
@@ -767,6 +788,7 @@
         '<div class="pp-body">' +
           '<div><div class="eyebrow">Colección ' + esc(p.cn || '') + '</div><h1>' + esc(p.n) + '</h1><div class="ref">Ref. ' + ref3(p.r) + ' · Hecha a mano en Medellín</div></div>' +
           '<div class="price">' + money(linePrice(p, pn)) + '</div>' +
+          (p.m ? '<div class="pm">Por mayor: <b>' + money(p.m) + ' c/u</b> desde ' + MAYOR_MIN + ' unidades (puedes combinar colores)</div>' : '') +
           (hasPk ? pkHtml + qtyHtml + colHtml : colHtml + qtyHtml) +
           (p.x ? '<p class="desc">' + esc(p.x) + '</p>' : '') +
           (specs.length ? '<div class="specs">' + specs.join('') + '</div>' : '') +
@@ -801,8 +823,9 @@
     var crows = ppEl.querySelector('.crows'), qn = ppEl.querySelector('.qty span'), tt = ppEl.querySelector('.tt');
     var prEl = ppEl.querySelector('.price'), ql = ppEl.querySelector('.ql'), tip = ppEl.querySelector('.tip');
     // Colores: uno para todo; en velas con paquetes, uno por paquete (o por vela suelta) según la cantidad
+    // Más de 10 velas sueltas: un solo color (para combinar colores, se agrega cada color por separado)
     function drawColors() {
-      var rows = perUnit ? q : 1;
+      var rows = perUnit && !(pn === 1 && q > 10) ? q : 1;
       while (sels.length < rows) sels.push(sels[sels.length - 1]);
       sels.length = rows;
       var word = pn > 1 ? ' del paquete ' : ' de la vela ';
@@ -811,16 +834,27 @@
       }).join('');
     }
     function refresh() {
-      var u = linePrice(p, pn);
+      var lu = linePrice(p, pn);
+      // Precio por mayor: cuenta lo que ya está en el carrito de esta vela + lo que se va a agregar
+      var enCarrito = refCount(p.r), velas = enCarrito + pn * q;
+      var mOn = mayorOn(p, velas) && p.m * pn < lu;
+      var u = mOn ? p.m * pn : lu;
       qn.textContent = q; tt.textContent = money(u * q);
-      if (!hasPk) return;
-      prEl.textContent = money(u);
-      ql.textContent = pn > 1 ? 'Cantidad de paquetes' : 'Cantidad';
-      // Aviso cuando las mismas velas salen más baratas en un paquete más grande
-      var better = q > 1 ? packOf(p, pn * q) : null;
-      var show = !!better && better.p < u * q;
-      tip.hidden = !show;
-      if (show) tip.textContent = 'El paquete de ' + better.n + ' velas te sale en ' + money(better.p) + (perUnit ? ' (un solo color)' : '') + ': ahorras ' + money(u * q - better.p) + '.';
+      prEl.innerHTML = (mOn ? '<s>' + money(lu) + '</s>' : '') + money(u) + (mOn ? '<span class="pm-on">Precio por mayor</span>' : '');
+      if (hasPk) ql.textContent = pn > 1 ? 'Cantidad de paquetes' : 'Cantidad';
+      var msg = '';
+      if (mOn) {
+        msg = 'Precio por mayor aplicado: ahorras ' + money((lu - u) * q) + (enCarrito ? ' (cuenta las ' + enCarrito + ' que ya tienes en el carrito)' : '') + '.';
+      } else if (p.m && velas >= MAYOR_AVISO) {
+        var faltan = MAYOR_MIN - velas;
+        msg = 'Agrega ' + faltan + (faltan === 1 ? ' vela más' : ' velas más') + ' y pagas ' + money(p.m) + ' c/u (precio por mayor).';
+      } else if (hasPk) {
+        // Aviso cuando las mismas velas salen más baratas en un paquete más grande
+        var better = q > 1 ? packOf(p, pn * q) : null;
+        if (better && better.p < lu * q) msg = 'El paquete de ' + better.n + ' velas te sale en ' + money(better.p) + (perUnit ? ' (un solo color)' : '') + ': ahorras ' + money(lu * q - better.p) + '.';
+      }
+      if (!msg && perUnit && pn === 1 && q > 10) msg = 'Todas en el mismo color. Para combinar colores, agrega cada color por separado.';
+      tip.hidden = !msg; tip.textContent = msg;
     }
     drawColors();
     crows.addEventListener('click', function (e) {
@@ -835,17 +869,21 @@
     pks.forEach(function (b) { b.addEventListener('click', function () {
       pn = Number(b.getAttribute('data-n'));
       pks.forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+      q = Math.min(q, maxQ());
       drawColors(); refresh();
     }); });
     [].slice.call(ppEl.querySelectorAll('[data-q]')).forEach(function (b) { b.addEventListener('click', function () {
-      q = Math.max(1, Math.min(maxQ, q + Number(b.getAttribute('data-q'))));
+      q = Math.max(1, Math.min(maxQ(), q + Number(b.getAttribute('data-q'))));
       if (perUnit) drawColors();
       refresh();
     }); });
     var add = ppEl.querySelector('.add'), addT = null;
     add.addEventListener('click', function () {
+      var antes = refCount(p.r);
       if (sels.length > 1) sels.forEach(function (c) { addToCart(p, c, 1, pn); }); else addToCart(p, sels[0], q, pn);
-      pix('AddToCart', { content_ids: [ref3(p.r)], content_type: 'product', content_name: p.n, value: linePrice(p, pn) * q, currency: 'COP' });
+      var mAdd = mayorOn(p, antes + pn * q) && p.m * pn < linePrice(p, pn);
+      pix('AddToCart', { content_ids: [ref3(p.r)], content_type: 'product', content_name: p.n, value: (mAdd ? p.m * pn : linePrice(p, pn)) * q, currency: 'COP' });
+      refresh();
       add.textContent = pn > 1 ? '✓ Agregado al carrito' : '✓ Agregada al carrito'; add.classList.add('ok');
       clearTimeout(addT); addT = setTimeout(function () { if (add) { add.textContent = 'Agregar al carrito'; add.classList.remove('ok'); } }, 1600);
     });
@@ -878,21 +916,29 @@
     var d = datos;
     return 'Hola Cielo de Velas, quiero hacer este pedido:\n' +
       (d.nombre ? 'Nombre: ' + d.nombre + '\nCiudad: ' + d.ciudad + '\nCorreo: ' + d.email + '\nWhatsApp: ' + d.whatsapp + '\n\n' : '') +
-      L.map(function (l) { return '• ' + l.q + ' × ' + l.p.n + (l.n > 1 ? ', ' + packTxt(l.n) : '') + ' (Ref. ' + ref3(l.p.r) + '), color ' + l.c + ': ' + money(l.u * l.q); }).join('\n') +
-      '\nTotal velas: ' + money(cartTotal()) + '\nEnvío: por confirmar\n(Código web CARRITO)';
+      L.map(function (l) { return '• ' + l.q + ' × ' + l.p.n + (l.n > 1 ? ', ' + packTxt(l.n) : '') + ' (Ref. ' + ref3(l.p.r) + '), color ' + l.c + ': ' + money(l.u * l.q) + (l.m ? ' (precio por mayor)' : ''); }).join('\n') +
+      '\nTotal velas: ' + money(cartTotal()) + (cartAhorro() ? '\nAhorro por mayor: ' + money(cartAhorro()) : '') + '\nEnvío: por confirmar\n(Código web CARRITO)';
   }
   function renderCart() {
     if (!csEl) return;
     var L = cartLines(), n = cartCount();
     var hex = {}; COLORS.forEach(function (c) { hex[c[0]] = c[1]; });
     csEl.querySelector('.cn').textContent = n ? n + (n === 1 ? ' vela' : ' velas') : '';
+    // Aviso "agrega X más" una sola vez por vela, debajo de su última línea
+    var lastOf = {}; L.forEach(function (l, k) { lastOf[l.p.r] = k; });
     csEl.querySelector('.ls').innerHTML = L.length ? L.map(function (l, k) {
+      var cnt = refCount(l.p.r), falta = MAYOR_MIN - cnt;
+      var nudge = lastOf[l.p.r] === k && l.p.m && !l.m && cnt >= MAYOR_AVISO && falta > 0 ?
+        '<p class="nudge">Agrega ' + falta + ' más de esta vela (cualquier color) y pagas ' + money(l.p.m) + ' c/u.</p>' : '';
       return '<div class="it"><a href="' + prodHref(l.p) + '" data-vela="' + l.p.r + '"><img src="' + esc(l.p.img) + '" alt=""></a><div><div class="nm">' + esc(l.p.n) + '</div>' +
         '<div class="mt"><i style="background:' + (hex[l.c] || '#fff') + '"></i>' + esc(l.c) + (l.n > 1 ? ' · Paquete de ' + l.n : '') + ' · Ref. ' + ref3(l.p.r) + '</div>' +
-        '<div class="qty"><button type="button" data-k="' + k + '" data-d="-1" aria-label="Menos">−</button><span>' + l.q + '</span><button type="button" data-k="' + k + '" data-d="1" aria-label="Más">+</button></div></div>' +
-        '<div class="pr">' + money(l.u * l.q) + '<button type="button" data-del="' + k + '">Quitar</button></div></div>';
+        '<div class="qty"><button type="button" data-k="' + k + '" data-d="-1" aria-label="Menos">−</button><span>' + l.q + '</span><button type="button" data-k="' + k + '" data-d="1" aria-label="Más">+</button></div>' +
+        (l.m ? '<div><span class="mtag">Precio por mayor</span></div>' : '') + '</div>' +
+        '<div class="pr">' + (l.m ? '<s>' + money(l.lu * l.q) + '</s><br>' : '') + money(l.u * l.q) + '<button type="button" data-del="' + k + '">Quitar</button></div>' + nudge + '</div>';
     }).join('') : '<div class="empty">Tu carrito está vacío.<br>Toca una vela del catálogo para elegir el color y agregarla.</div>';
     csEl.querySelector('.tot').textContent = money(cartTotal());
+    var ah = cartAhorro(), ahEl = csEl.querySelector('.ahorro');
+    ahEl.hidden = !ah; if (ah) ahEl.lastChild.textContent = '−' + money(ah);
     var go = csEl.querySelector('.go');
     go.setAttribute('aria-disabled', L.length ? 'false' : 'true');
     var dz = csEl.querySelector('.datos'); if (dz) dz.hidden = !L.length;
@@ -937,7 +983,7 @@
   }
   function enviarDatos() {
     var payload = JSON.stringify({ nombre: datos.nombre, ciudad: datos.ciudad, email: datos.email, whatsapp: datos.whatsapp, acepta: true,
-      items: cartLines().map(function (l) { return { r: l.p.r, n: l.p.n + (l.n > 1 ? ', ' + packTxt(l.n) : ''), c: l.c, q: l.q, p: l.u, u: l.n }; }) });
+      items: cartLines().map(function (l) { return { r: l.p.r, n: l.p.n + (l.n > 1 ? ', ' + packTxt(l.n) : ''), c: l.c, q: l.q, p: l.u, u: l.n, m: l.m }; }) });
     if (FEED.indexOf('http') !== 0) return;
     try {
       if (navigator.sendBeacon && navigator.sendBeacon(FEED, new Blob([payload], { type: 'text/plain;charset=utf-8' }))) return;
@@ -976,9 +1022,9 @@
         '<label class="f">WhatsApp<input type="tel" id="cdv-whatsapp" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="300 123 4567" value="' + esc(datos.whatsapp) + '"></label>' +
         '<label class="ok"><input type="checkbox" id="cdv-acepta"><span>Acepto el tratamiento de mis datos personales según la <a href="#" data-priv="1">política de privacidad</a> (Ley 1581 de 2012).</span></label>' +
         '<div class="err" role="alert" hidden></div></div></div>' +
-      '<div class="ft"><div class="row"><span>Total</span><span class="tot"></span></div>' +
+      '<div class="ft"><div class="ahorro" hidden><span>Ahorro por mayor</span><span></span></div><div class="row"><span>Total</span><span class="tot"></span></div>' +
         '<div class="sm">El envío se confirma por WhatsApp según tu ciudad. Pago por transferencia Bancolombia.</div>' +
-        '<div class="mayor">Para pedidos al por mayor, <a href="' + WHOLESALE + '" target="_blank" rel="noopener" data-fb="mayor">escríbenos</a> y te damos el precio.</div>' +
+        '<div class="mayor">Precio por mayor automático desde ' + MAYOR_MIN + ' velas de la misma referencia (puedes combinar colores).</div>' +
         '<p class="pol">Al enviar tu pedido aceptas nuestras <a href="' + POLICY_URL + '" target="_blank" rel="noopener">Políticas de compra</a>.</p>' +
         '<a class="go" target="_blank" rel="noopener" href="#">' + ICON_WA + 'Enviar pedido por WhatsApp</a>' +
         '<button type="button" class="kp" data-x="cart">Seguir viendo velas</button></div></div>';
