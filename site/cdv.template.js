@@ -132,6 +132,15 @@
     ['Verde', '#3F8F5A'], ['Lavanda', '#C9C1EC'], ['Morado', '#6D5BD0'],
     ['Beige', '#D8C3A5'], ['Café', '#6F4E37'], ['Amarillo', '#FFD42A'], ['Naranja', '#F28C38']
   ];
+  // Colores especiales (dic 2026): solo aparecen en las velas que los listan en la
+  // columna Colores de la pestaña Web. No entran a la lista general ni a "Colores disponibles".
+  // En la hoja el nombre va sin comas (la coma separa colores): "Rojo verde y blanco".
+  var SPECIAL_COLORS = [
+    ['Rojo y blanco', 'repeating-linear-gradient(135deg,#C8102E 0 6px,#FFFFFF 6px 12px)'],
+    ['Verde y blanco', 'repeating-linear-gradient(135deg,#3F8F5A 0 6px,#FFFFFF 6px 12px)'],
+    ['Rojo, verde y blanco', 'repeating-linear-gradient(135deg,#C8102E 0 5px,#FFFFFF 5px 9px,#3F8F5A 9px 14px,#FFFFFF 14px 18px)'],
+    ['Salpicado rojo y verde', 'radial-gradient(circle at 30% 28%,#C8102E 0 3px,transparent 3.5px),radial-gradient(circle at 66% 36%,#3F8F5A 0 2.5px,transparent 3px),radial-gradient(circle at 44% 68%,#C8102E 0 2.5px,transparent 3px),radial-gradient(circle at 74% 70%,#3F8F5A 0 3px,transparent 3.5px),radial-gradient(circle at 24% 60%,#3F8F5A 0 2px,transparent 2.5px),radial-gradient(circle at 56% 50%,#C8102E 0 1.5px,transparent 2px),#FFFDF8']
+  ];
 
   function money(n) { return '$' + n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -568,9 +577,11 @@
   function byRef(r) { r = Number(r); for (var i = 0; i < PRODUCTS.length; i++) if (PRODUCTS[i].r === r) return PRODUCTS[i]; return null; }
   function bigImg(u) { return String(u).replace(/=w\d+$/, '=w1200'); }
   function cm(n) { return String(n).replace('.', ',') + ' cm'; }
+  function colorKey(s) { return norm(String(s)).replace(/[^a-z0-9]/g, ''); }
   function colorsFor(p) {
-    var wanted = (p.k || []).map(norm);
-    var list = COLORS.filter(function (c) { return !wanted.length || wanted.indexOf(norm(c[0])) > -1; });
+    var wanted = (p.k || []).map(colorKey);
+    if (!wanted.length) return COLORS;
+    var list = COLORS.concat(SPECIAL_COLORS).filter(function (c) { return wanted.indexOf(colorKey(c[0])) > -1; });
     return list.length ? list : COLORS;
   }
   function pix(ev, data) { try { if (typeof window.fbq === 'function') window.fbq('track', ev, data); } catch (e) {} }
@@ -922,7 +933,7 @@
   function renderCart() {
     if (!csEl) return;
     var L = cartLines(), n = cartCount();
-    var hex = {}; COLORS.forEach(function (c) { hex[c[0]] = c[1]; });
+    var hex = {}; COLORS.concat(SPECIAL_COLORS).forEach(function (c) { hex[c[0]] = c[1]; });
     csEl.querySelector('.cn').textContent = n ? n + (n === 1 ? ' vela' : ' velas') : '';
     // Aviso "agrega X más" una sola vez por vela, debajo de su última línea
     var lastOf = {}; L.forEach(function (l, k) { lastOf[l.p.r] = k; });
