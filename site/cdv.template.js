@@ -122,6 +122,60 @@
     var n = norm(t.nombre || '');
     return p.s.some(function (x) { return norm(x) === n; });
   }
+  // Calendario de temporadas incluido en el código (copia de la pestaña Temporadas, 8 dic 2026).
+  // Sirve para que un visitante nuevo vea la portada correcta al instante, sin esperar el feed (que tarda varios segundos).
+  // Cuando llega el feed, la hoja manda: si cambias titulares o imágenes en la hoja, actualiza también esta copia.
+  // r = regla: [mes, día] fija · 'pascua' · [mes, n.º, día semana (0 = domingo)] enésimo día del mes.
+  var SEASONS = [
+    { nombre: 'Día de las Velitas', r: [12, 7], coleccion: 'Velitas', titular: 'Ilumina la noche de velitas', subtitulo: 'Velas artesanales para encender la tradición del 7 de diciembre.', imagen: 'temporada-velitas-navidad-laura' },
+    { nombre: 'Navidad', r: [12, 25], coleccion: 'Navidad', titular: 'Una Navidad que se siente en casa', subtitulo: 'Velas hechas a mano para regalar y decorar en familia.', imagen: 'temporada-velitas-navidad-laura' },
+    { nombre: 'San Valentín', r: [2, 14], coleccion: 'San Valentín', titular: 'Enciende el amor', subtitulo: 'Detalles hechos a mano para esa persona especial.', imagen: 'temporada-san-valentin' },
+    { nombre: 'Día de la Mujer', r: [3, 8], coleccion: 'Día de la Mujer', titular: 'Para ella, luz y detalle', subtitulo: 'Un regalo artesanal para las mujeres que admiras.', imagen: 'temporada-dia-de-la-mujer' },
+    { nombre: 'Semana Santa y Pascua', r: 'pascua', coleccion: 'Happy Easter', titular: 'Semana Santa en calma', subtitulo: 'Velas para la fe, el recogimiento y la familia.', imagen: 'temporada-semana-santa-y-pascua' },
+    { nombre: 'Día de la Madre', r: [5, 2, 0], coleccion: 'Día de la Madre', titular: 'Para la mujer que lo ilumina todo', subtitulo: 'Regálale a mamá una vela hecha a mano, en su color favorito.', imagen: 'temporada-dia-de-la-madre' },
+    { nombre: 'Día del Padre', r: [6, 3, 0], coleccion: 'Día del Padre', titular: 'Un detalle para papá', subtitulo: 'Velas artesanales con carácter, hechas en Medellín.', imagen: 'temporada-dia-del-padre' },
+    { nombre: 'Amor y Amistad', r: [9, 3, 6], coleccion: 'Amor y Amistad', titular: 'Amor y amistad, hecho a mano', subtitulo: 'Velas para sorprender a tu pareja y a tus amigos.', imagen: 'temporada-amor-y-amistad' },
+    { nombre: 'Halloween', r: [10, 31], coleccion: 'Halloween', titular: 'Una noche de luz y misterio', subtitulo: 'Calabazas, fantasmas y velas para decorar tu Halloween.', imagen: 'temporada-halloween' }
+  ];
+  var SEASON_DAYS_BEFORE = 60;
+  var ENTRE = { nombre: 'Entre temporadas', entre: true, coleccion: 'Arte y diseño', refs: [], titular: 'Velas hechas a mano en Medellín', subtitulo: 'Diseños únicos para tu hogar y para regalar.', imagen: 'temporada-entre-temporadas' };
+  function ymd(y, m, d) { return y + '-' + (m < 10 ? '0' : '') + m + '-' + (d < 10 ? '0' : '') + d; }
+  function todayBogota() {
+    try {
+      var parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+      var o = {}; parts.forEach(function (x) { o[x.type] = x.value; });
+      if (o.year && o.month && o.day) return o.year + '-' + o.month + '-' + o.day;
+    } catch (e) {}
+    var n = new Date(); return ymd(n.getFullYear(), n.getMonth() + 1, n.getDate());
+  }
+  function easter(y) {
+    var a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+    var h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+    var month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+    return ymd(y, month, day);
+  }
+  function ruleDate(r, y) {
+    if (r === 'pascua') return easter(y);
+    if (r.length === 2) return ymd(y, r[0], r[1]);
+    var first = new Date(Date.UTC(y, r[0] - 1, 1)).getUTCDay();
+    return ymd(y, r[0], 1 + ((r[2] - first + 7) % 7) + (r[1] - 1) * 7);
+  }
+  function dayNum(f) { var p = f.split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]) / 86400000; }
+  function localSeason() {
+    var hoy = todayBogota(), y = Number(hoy.slice(0, 4)), h = dayNum(hoy);
+    var list = SEASONS.map(function (s) {
+      var f = ruleDate(s.r, y); if (dayNum(f) < h) f = ruleDate(s.r, y + 1);
+      var faltan = dayNum(f) - h;
+      return { nombre: s.nombre, coleccion: s.coleccion, refs: [], titular: s.titular, subtitulo: s.subtitulo, imagen: s.imagen, fecha: f, faltan: faltan, activa: faltan <= SEASON_DAYS_BEFORE };
+    }).sort(function (a, b) { return a.faltan - b.faltan; });
+    var actual = list[0].activa ? list[0] : null;
+    var siguiente = actual ? list[1] : list[0];
+    if (siguiente) siguiente.activa = false;
+    return { hoy: hoy, actual: actual || ENTRE, siguiente: siguiente, local: true };
+  }
+  // Visitante nuevo, o copia guardada de otro día: usar el calendario incluido hasta que llegue el feed.
+  try { if (!SEASON || !SEASON.actual || SEASON.hoy !== todayBogota()) SEASON = localSeason(); } catch (e) {}
+
   function current() { var a = SEASON && SEASON.actual; return a && a.nombre ? a : DEFAULT_SEASON; }
   function nextSeason() { var n = SEASON && SEASON.siguiente; return n && n.nombre && n.fecha ? n : null; }
   function seasonList(t) { return PRODUCTS.filter(function (p) { return inSeason(p, t); }); }
